@@ -1,0 +1,4 @@
+__pycache__/
+stasher.egg-info
+.venv/
+build/

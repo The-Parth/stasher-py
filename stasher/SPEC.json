@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stasher Python Library API Specification",
+  "version": "0.1.0",
+  "description": "Machine-readable specification of the Stasher zero-knowledge Python library for LLMs and automated tools.",
+  "environment": {
+    "env_var": "STASHER_BASE_URL",
+    "description": "Optional environment variable providing the default base_url for StasherClient and stateless functions."
+  },
+  "classes": {
+    "StasherClient": {
+      "description": "API Client representing a connection to a Stasher server instance.",
+      "methods": {
+        "__init__": {
+          "parameters": {
+            "base_url": { "type": "str", "required": false, "description": "Target server URL. If omitted, reads STASHER_BASE_URL env var." }
+          },
+          "raises": ["ValidationError"]
+        },
+        "get_stash": {
+          "parameters": {
+            "stash_id": { "type": "str", "required": true },
+            "password": { "type": "str", "required": true }
+          },
+          "returns": "StashObject",
+          "raises": ["StashNotFoundError", "AuthenticationError", "StasherError"]
+        },
+        "create_stash": {
+          "parameters": {
+            "stash_id": { "type": "str", "required": true },
+            "name": { "type": "str", "required": true },
+            "admin_password": { "type": "str", "required": true },
+            "read_password": { "type": "str", "required": false, "default": null }
+          },
+          "returns": "StashObject",
+          "raises": ["StashAlreadyExistsError", "StasherError"]
+        },
+        "clone_stash": {
+          "parameters": {
+            "source_stash_id": { "type": "str", "required": true },
+            "source_password": { "type": "str", "required": true },
+            "new_stash_id": { "type": "str", "required": true },
+            "new_name": { "type": "str", "required": true },
+            "new_admin_password": { "type": "str", "required": true },
+            "new_read_password": { "type": "str", "required": false, "default": null }
+          },
+          "returns": "StashObject",
+          "raises": ["StashNotFoundError", "StashAlreadyExistsError", "AuthenticationError", "StasherError"]
+        }
+      }
+    },
+    "StashObject": {
+      "description": "Stateful representation of an unlocked stash in memory.",
+      "properties": {
+        "stash_id": { "type": "str" },
+        "role": { "type": "str", "enum": ["admin", "read"] },
+        "all_links": { "type": "List[StashLink]", "description": "Flat list of all links across hierarchy." },
+        "all_sections": { "type": "List[StashSection]", "description": "Flat list of all sections across hierarchy." }
+      },
+      "methods": {
+        "to_json": {
+          "parameters": {
+            "indent": { "type": "int", "required": false, "default": 2 }
+          },
+          "returns": "str",
+          "description": "Read-only formatted JSON string of the stash."
+        },
+        "find_links": {
+          "parameters": {
+            "label": { "type": "str", "required": false },
+            "url_pattern": { "type": "str", "required": false, "description": "Regex pattern for URL matching." },
+            "query": { "type": "str", "required": false, "description": "Text substring matching label, url, or preview_text." }
+          },
+          "returns": "List[StashLink]"
+        },
+        "find_sections": {
+          "parameters": {
+            "title": { "type": "str", "required": false },
+            "query": { "type": "str", "required": false }
+          },
+          "returns": "List[StashSection]"
+        },
+        "get_section_by_path": {
+          "parameters": {
+            "path": { "type": "List[str]", "required": true, "example": ["Work", "Projects", "Backend"] }
+          },
+          "returns": "StashSection",
+          "raises": ["ItemNotFoundError", "ValidationError"]
+        },
+        "get_section": {
+          "parameters": {
+            "section_id": { "type": "str", "required": true }
+          },
+          "returns": "StashSection",
+          "raises": ["ItemNotFoundError"]
+        },
+        "get_link": {
+          "parameters": {
+            "link_id": { "type": "str", "required": true }
+          },
+          "returns": "StashLink",
+          "raises": ["ItemNotFoundError"]
+        },
+        "add_link": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "url": { "type": "str", "required": true },
+            "label": { "type": "str", "required": false, "default": "" },
+            "preview_text": { "type": "str", "required": false, "default": "" },
+            "section_id": { "type": "str", "required": false, "default": null }
+          },
+          "returns": "StashLink",
+          "raises": ["ReadOnlyError", "ItemNotFoundError"]
+        },
+        "add_section": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "title": { "type": "str", "required": true },
+            "description": { "type": "str", "required": false, "default": "" },
+            "parent_section_id": { "type": "str", "required": false, "default": null }
+          },
+          "returns": "StashSection",
+          "raises": ["ReadOnlyError", "ItemNotFoundError", "ValidationError"]
+        },
+        "update_link": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "link_id": { "type": "str", "required": true, "description": "Strict 32-hex link ID." },
+            "url": { "type": "str", "required": false },
+            "label": { "type": "str", "required": false },
+            "preview_text": { "type": "str", "required": false }
+          },
+          "returns": "StashLink",
+          "raises": ["ReadOnlyError", "ItemNotFoundError"]
+        },
+        "update_section": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "section_id": { "type": "str", "required": true, "description": "Strict 32-hex section ID." },
+            "title": { "type": "str", "required": false },
+            "description": { "type": "str", "required": false }
+          },
+          "returns": "StashSection",
+          "raises": ["ReadOnlyError", "ItemNotFoundError"]
+        },
+        "delete_item": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "item_id": { "type": "str", "required": true }
+          },
+          "returns": "bool",
+          "raises": ["ReadOnlyError"]
+        },
+        "move_item": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "item_id": { "type": "str", "required": true },
+            "target_section_id": { "type": "str", "required": false, "default": null },
+            "target_index": { "type": "int", "required": false, "default": null }
+          },
+          "returns": "Union[StashLink, StashSection]",
+          "raises": ["ReadOnlyError", "ItemNotFoundError", "ValidationError"]
+        },
+        "save": {
+          "decorator": "@require_admin",
+          "parameters": {
+            "auto_retry": { "type": "bool", "required": false, "default": true }
+          },
+          "returns": "str",
+          "raises": ["ReadOnlyError", "AuthenticationError", "ConcurrencyError", "StasherError"]
+        },
+        "delete": {
+          "decorator": "@require_admin",
+          "returns": "bool",
+          "raises": ["ReadOnlyError", "AuthenticationError", "StasherError"]
+        }
+      }
+    }
+  },
+  "stateless_functions": {
+    "fetch_stash": {
+      "parameters": {
+        "base_url": { "type": "str", "required": true },
+        "stash_id": { "type": "str", "required": true },
+        "password": { "type": "str", "required": true }
+      },
+      "returns": "StashObject"
+    },
+    "fetch_section": {
+      "parameters": {
+        "base_url": { "type": "str", "required": true },
+        "stash_id": { "type": "str", "required": true },
+        "password": { "type": "str", "required": true },
+        "section_id": { "type": "str", "required": false, "default": null },
+        "path": { "type": "List[str]", "required": false, "default": null },
+        "title": { "type": "str", "required": false, "default": null }
+      },
+      "returns": "StashSection"
+    },
+    "fetch_links": {
+      "parameters": {
+        "base_url": { "type": "str", "required": true },
+        "stash_id": { "type": "str", "required": true },
+        "password": { "type": "str", "required": true },
+        "query": { "type": "str", "required": false, "default": null },
+        "label": { "type": "str", "required": false, "default": null },
+        "url_pattern": { "type": "str", "required": false, "default": null }
+      },
+      "returns": "List[StashLink]"
+    }
+  }
+}
